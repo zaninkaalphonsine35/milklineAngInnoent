@@ -32,7 +32,6 @@ function FarmerDashboard({ onSignOut, notice, setNotice }) {
   const [data, setData] = useState(null)
   const [records, setRecords] = useState([])
   const [loading, setLoading] = useState(true)
-  const [editing, setEditing] = useState(null)
   const [litersInput, setLitersInput] = useState('')
 
   async function refresh() {
@@ -73,40 +72,17 @@ function FarmerDashboard({ onSignOut, notice, setNotice }) {
     values.liters = Number(values.liters)
     values.marketLiters = Number(values.marketLiters || 0)
     try {
-      await request(editing ? `/api/collections/${editing.id}` : '/api/collections', {
-        method: editing ? 'PUT' : 'POST',
+      await request('/api/collections', {
+        method: 'POST',
         body: JSON.stringify(values),
       })
-      setEditing(null)
       setLitersInput('')
-      setNotice(editing ? 'Delivery updated successfully.' : 'Delivery saved successfully.')
+      setNotice('Delivery saved successfully.')
       await refresh()
     } catch (error) {
       setNotice(error.message)
       if (/sign in|session|account is not linked/i.test(error.message)) onSignOut()
     }
-  }
-
-  async function deleteDelivery(record) {
-    if (!window.confirm(`Delete your ${formatNumber(record.liters)} L delivery from ${String(record.collectedAt).slice(0, 10)}?`)) return
-    try {
-      await request(`/api/collections/${record.id}`, { method: 'DELETE' })
-      setNotice('Delivery deleted successfully.')
-      await refresh()
-    } catch (error) {
-      setNotice(error.message)
-      if (/sign in|session|account is not linked/i.test(error.message)) onSignOut()
-    }
-  }
-
-  function startEditing(record) {
-    setEditing(record)
-    setLitersInput(String(record.liters))
-  }
-
-  function cancelEditing() {
-    setEditing(null)
-    setLitersInput('')
   }
 
   return (
@@ -124,13 +100,13 @@ function FarmerDashboard({ onSignOut, notice, setNotice }) {
           {notice && <p className="dashboard-notice" role="status">{notice}</p>}
           {loading ? <p className="loading-state">Loading your farmer dashboard…</p> : data && <>
             <section className="data-panel collection-panel farmer-delivery-form-panel">
-              <div className="panel-heading"><span><small>{editing ? 'UPDATE DELIVERY' : 'NEW DAILY DELIVERY'}</small><h2>{editing ? 'Edit your delivery' : 'Record a milk delivery'}</h2></span></div>
-              <form className="inline-form" onSubmit={saveDelivery} key={editing?.id || 'new'}>
-                <label>Delivery date<input name="deliveryDate" type="date" defaultValue={editing ? String(editing.collectedAt).slice(0, 10) : todayInputValue()} required /></label>
+              <div className="panel-heading"><span><small>NEW DAILY DELIVERY</small><h2>Record a milk delivery</h2></span></div>
+              <form className="inline-form" onSubmit={saveDelivery} key="new-delivery">
+                <label>Delivery date<input name="deliveryDate" type="date" defaultValue={todayInputValue()} required /></label>
                 <label>Liters delivered<input name="liters" type="number" min="0.1" max="10000" step="0.1" value={litersInput} onChange={(event) => setLitersInput(event.target.value)} placeholder="e.g. 12.5" required /></label>
-                <label>Liters reaching market<input name="marketLiters" type="number" min="0" max={editing?.liters || 10000} step="0.1" defaultValue={editing?.marketLiters ?? 0} /></label>
+                <label>Liters reaching market<input name="marketLiters" type="number" min="0" max="10000" step="0.1" defaultValue={0} /></label>
                 <div className="payment-preview"><span>PAYMENT AT 390 RWF / L</span><strong>{formatNumber(Number(litersInput || 0) * 390)} RWF</strong></div>
-                <div className="admin-form-actions"><button className="button button-primary" type="submit">{editing ? 'Save changes' : 'Add delivery'}</button>{editing && <button className="button button-secondary" type="button" onClick={cancelEditing}>Cancel</button>}</div>
+                <div className="admin-form-actions"><button className="button button-primary" type="submit">Add delivery</button></div>
               </form>
             </section>
             <div className="farmer-metric-grid">
@@ -146,7 +122,7 @@ function FarmerDashboard({ onSignOut, notice, setNotice }) {
             </div>
             <section className="data-panel farmer-history-panel" id="delivery-history">
               <div className="panel-heading"><span><small>YOUR RECORDS</small><h2>Delivery history</h2></span><span className="rate-note">{records.length} records</span></div>
-              <div className="table-wrap"><table><thead><tr><th>DATE</th><th>DELIVERED</th><th>MARKET</th><th>RATE</th><th>AMOUNT</th><th>ACTIONS</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{new Date(record.collectedAt).toLocaleDateString('en-GB')}</td><td>{formatNumber(record.liters)} L</td><td>{formatNumber(record.marketLiters)} L</td><td>{formatNumber(record.pricePerLiter)} RWF</td><td className="payment-cell">{formatNumber(record.payment)} RWF</td><td><div className="admin-row-actions"><button className="panel-link" onClick={() => startEditing(record)}>Edit</button><button className="panel-link admin-delete-link" onClick={() => deleteDelivery(record)}>Delete</button></div></td></tr>) : <tr><td colSpan="6">No delivery records yet. Add your first delivery above.</td></tr>}</tbody></table></div>
+              <div className="table-wrap"><table><thead><tr><th>DATE</th><th>DELIVERED</th><th>MARKET</th><th>RATE</th><th>AMOUNT</th></tr></thead><tbody>{records.length ? records.map((record) => <tr key={record.id}><td>{new Date(record.collectedAt).toLocaleDateString('en-GB')}</td><td>{formatNumber(record.liters)} L</td><td>{formatNumber(record.marketLiters)} L</td><td>{formatNumber(record.pricePerLiter)} RWF</td><td className="payment-cell">{formatNumber(record.payment)} RWF</td></tr>) : <tr><td colSpan="5">No delivery records yet. Add your first delivery above.</td></tr>}</tbody></table></div>
             </section>
           </>}
         </div>

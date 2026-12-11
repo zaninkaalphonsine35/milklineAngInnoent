@@ -216,14 +216,30 @@ function issueSession(user, res) {
 }
 
 function requireFarmerAuth(req, res, next) {
-  return requireAuth(req, res, () => {
+  return requireAuth(req, res, async () => {
     if (req.user.role !== "farmer") {
       return res.status(403).json({ message: "This route is only available to farmer accounts." });
     }
-    if (!Number.isSafeInteger(Number(req.user.farmerId)) || Number(req.user.farmerId) < 1) {
-      return res.status(403).json({ message: "This account is not linked to a farmer profile." });
+
+    try {
+      const [accounts] = await pool.execute(
+        `SELECT u.name, f.id AS farmerId
+         FROM users u
+         INNER JOIN farmers f ON f.user_id = u.id
+         WHERE u.id = ? AND u.role = 'farmer'
+         LIMIT 1`,
+        [req.user.sub],
+      );
+      if (!accounts[0]) {
+        return res.status(401).json({ message: "This farmer account is no longer active. Please sign in again." });
+      }
+      req.user.name = accounts[0].name;
+      req.user.farmerId = accounts[0].farmerId;
+      return next();
+    } catch (error) {
+      console.error("Farmer authorization failed:", error.message);
+      return res.status(503).json({ message: "Farmer access could not be verified." });
     }
-    return next();
   });
 }
 
@@ -512,7 +528,7 @@ app.post("/api/collections", requireCollectionWriteAuth, async (req, res) => {
   const payment = Math.round(roundedLiters * pricePerLiter * 100) / 100;
 
   try {
-    const [result] = await auditedMutation(
+    const result = await auditedMutation(
       req,
       "create",
       "milk_collections",
@@ -547,7 +563,7 @@ app.post("/api/collections", requireCollectionWriteAuth, async (req, res) => {
   }
 });
 
-app.put("/api/collections/:collectionId", requireFarmerAuth, async (req, res) => {
+app.put("/api/collections/:collectionId", requireAdminAuth, async (req, res) => {
     const collectionId = Number(req.params.collectionId);
     const liters = Number(req.body.liters);
     const marketLiters = Number(req.body.marketLiters || 0);
@@ -566,8 +582,8 @@ app.put("/api/collections/:collectionId", requireFarmerAuth, async (req, res) =>
       const [rows] = await pool.execute(
         `SELECT id, farmer_id AS farmerId, liters, market_liters AS marketLiters,
           price_per_liter AS pricePerLiter, payment, collected_at AS collectedAt
-         FROM milk_collections WHERE id = ? AND farmer_id = ? LIMIT 1`,
-        [collectionId, req.user.farmerId],
+         FROM milk_collections WHERE id = ? LIMIT 1`,
+        [collectionId],
       );
       const existing = rows[0];
       if (!existing) return res.status(404).json({ message: "Delivery record not found." });
@@ -582,26 +598,26 @@ app.put("/api/collections/:collectionId", requireFarmerAuth, async (req, res) =>
       await auditedMutation(req, "update", "milk_collections", collectionId, existing, updated, async (connection) => {
         const [updatedResult] = await connection.execute(
           `UPDATE milk_collections SET liters = ?, market_liters = ?, price_per_liter = ?,
-            payment = ?, collected_at = ? WHERE id = ? AND farmer_id = ?`,
-          [roundedLiters, roundedMarketLiters, 390, payment, updated.collectedAt, collectionId, req.user.farmerId],
+            payment = ?, collected_at = ? WHERE id = ?`,
+            [roundedLiters, roundedMarketLiters, 390, payment, updated.collectedAt, collectionId],
         );
         if (!updatedResult.affectedRows) {
           const error = new Error("Delivery record not found.");
           error.code = "DELIVERY_NOT_FOUND";
           throw error;
         }
-        await syncMonthlyPayment(connection, req.user.farmerId, `${String(existing.collectedAt).slice(0, 7)}-01`);
-        await syncMonthlyPayment(connection, req.user.farmerId, `${deliveryDate.slice(0, 7)}-01`);
+        await syncMonthlyPayment(connection, existing.farmerId, `${String(existing.collectedAt).slice(0, 7)}-01`);
+        await syncMonthlyPayment(connection, existing.farmerId, `${deliveryDate.slice(0, 7)}-01`);
       });
       return res.json(updated);
     } catch (error) {
       if (error.code === "DELIVERY_NOT_FOUND") return res.status(404).json({ message: error.message });
-      console.error("Farmer delivery update failed:", error.message);
+      console.error("Administrator delivery update failed:", error.message);
       return res.status(500).json({ message: "Unable to update this delivery." });
     }
 });
 
-app.delete("/api/collections/:collectionId", requireFarmerAuth, async (req, res) => {
+app.delete("/api/collections/:collectionId", requireAdminAuth, async (req, res) => {
     const collectionId = Number(req.params.collectionId);
     if (!Number.isSafeInteger(collectionId) || collectionId < 1) {
       return res.status(400).json({ message: "Choose a valid delivery record." });
@@ -610,27 +626,27 @@ app.delete("/api/collections/:collectionId", requireFarmerAuth, async (req, res)
       const [rows] = await pool.execute(
         `SELECT id, farmer_id AS farmerId, liters, market_liters AS marketLiters,
           price_per_liter AS pricePerLiter, payment, collected_at AS collectedAt
-         FROM milk_collections WHERE id = ? AND farmer_id = ? LIMIT 1`,
-        [collectionId, req.user.farmerId],
+         FROM milk_collections WHERE id = ? LIMIT 1`,
+        [collectionId],
       );
       const existing = rows[0];
       if (!existing) return res.status(404).json({ message: "Delivery record not found." });
       await auditedMutation(req, "delete", "milk_collections", collectionId, existing, null, async (connection) => {
         const [deletedResult] = await connection.execute(
-          "DELETE FROM milk_collections WHERE id = ? AND farmer_id = ?",
-          [collectionId, req.user.farmerId],
+          "DELETE FROM milk_collections WHERE id = ?",
+          [collectionId],
         );
         if (!deletedResult.affectedRows) {
           const error = new Error("Delivery record not found.");
           error.code = "DELIVERY_NOT_FOUND";
           throw error;
         }
-        await syncMonthlyPayment(connection, req.user.farmerId, `${String(existing.collectedAt).slice(0, 7)}-01`);
+        await syncMonthlyPayment(connection, existing.farmerId, `${String(existing.collectedAt).slice(0, 7)}-01`);
       });
       return res.status(204).end();
     } catch (error) {
       if (error.code === "DELIVERY_NOT_FOUND") return res.status(404).json({ message: error.message });
-      console.error("Farmer delivery deletion failed:", error.message);
+      console.error("Administrator delivery deletion failed:", error.message);
       return res.status(500).json({ message: "Unable to delete this delivery." });
     }
 });
