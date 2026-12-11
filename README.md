@@ -13,7 +13,7 @@ milklineAngInnoent is a React and Express application for farmer records, milk c
 
 ## Deploy the complete app to Vercel
 
-In Vercel Project Settings, leave **Root Directory** empty so it uses this repository root, and select **Vite** as the framework. Vercel builds the frontend into `dist` and serves its `index.html` for page routes; the root `api/[...path].js` function serves the Express API on the same origin. Configure these Vercel project environment variables for Production and Preview before using sign-in or farmer records:
+In Vercel Project Settings, leave **Root Directory** empty so it uses this repository root, and select **Vite** as the framework. Vercel builds the frontend into `dist` and serves its `index.html` for page routes; the root `api/router.js` function forwards API requests to Express on the same origin. Configure these Vercel project environment variables for Production and Preview before using sign-in or farmer records:
 
 - `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, and `DB_PASSWORD` for a reachable hosted MySQL database.
 - `DB_SSL=true` when the database provider requires verified TLS.
